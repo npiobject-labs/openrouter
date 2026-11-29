@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "openrouter · servicio",
-    "version": "0.12.0",
+    "version": "0.12.1",
     "summary": "Pasarela propia sobre OpenRouter y el router de Hugging Face, pensada para ser llamada por otras aplicaciones.",
-    "description": "Esto no es una aplicación con interfaz: es un conjunto de servicios HTTP. La clave de OpenRouter vive solo en el backend y nunca sale de él. Cada aplicación consumidora tiene su propia clave, que se da de alta y se revoca sin tocar el despliegue.\n\nEl contrato sigue el de la API de OpenAI donde existe equivalente, así que cualquier cliente de OpenAI funciona cambiando la URL base. Lo propio del servicio va en rutas propias y en cabeceras `X-...`. Una ruta publicada no se rompe: lo incompatible iría a `/v2/`.\n\nLa versión de este documento acompaña a la etapa entregada: `0.6.0` es la etapa 6; `0.6.2` amplía `/v1/models` con descripción, precios completos, modalidades de salida y parámetros, sin cambiar nada de lo publicado; `0.6.4` entrega la etapa 9 (catálogo completo de OpenRouter y compra en el router de Hugging Face con el prefijo `hf:`), también sin cambiar nada: solo añade campos, parámetros y códigos. Las etapas 7 y 8 siguen pendientes.",
+    "description": "Esto no es una aplicación con interfaz: es un conjunto de servicios HTTP. La clave de OpenRouter vive solo en el backend y nunca sale de él. Cada aplicación consumidora tiene su propia clave, que se da de alta y se revoca sin tocar el despliegue.\n\nEl contrato sigue el de la API de OpenAI donde existe equivalente, así que cualquier cliente de OpenAI funciona cambiando la URL base. Lo propio del servicio va en rutas propias y en cabeceras `X-...`. Una ruta publicada no se rompe: lo incompatible iría a `/v2/`.\n\nLa versión de este documento acompaña a la etapa entregada: `0.6.0` es la etapa 6; `0.6.2` amplía `/v1/models` con descripción, precios completos, modalidades de salida y parámetros, sin cambiar nada de lo publicado; `0.6.4` entrega la etapa 9 (catálogo completo de OpenRouter y compra en el router de Hugging Face con el prefijo `hf:`), también sin cambiar nada: solo añade campos, parámetros y códigos. Las etapas 7 y 8 siguen pendientes.\n\n`0.12.1` añade `POST /v1/messages` y `POST /v1/messages/count_tokens`, el formato de mensajes de Anthropic (el de Claude Code), como paso directo a OpenRouter con clave de aplicación, topes y registro de uso; no cambia nada de lo publicado.",
     "license": {
       "name": "Uso interno"
     }
@@ -550,6 +550,128 @@
             "example": "presupuesto-2026-041"
           }
         ]
+      }
+    },
+    "/v1/messages": {
+      "post": {
+        "tags": [
+          "Consultas"
+        ],
+        "summary": "Consulta con el formato de Anthropic (Claude Code)",
+        "description": "Paso directo a `https://openrouter.ai/api/v1/messages`, con streaming. Pensado para Claude Code: `ANTHROPIC_BASE_URL=https://<servidor>` y `ANTHROPIC_AUTH_TOKEN=<clave de aplicación>`. Pasa por los mismos topes que `/v1/chat/completions` (cortacircuitos, cuota y presupuesto) y cada llamada queda en el registro de uso con sus tokens; el coste se estima con el catálogo y se reconcilia con `/generation` si OpenRouter da id de generación. Sin respaldo a otros upstreams. Límite de cuerpo: 32 MB.",
+        "parameters": [
+          {
+            "name": "anthropic-version",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Se reenvía a OpenRouter."
+          },
+          {
+            "name": "anthropic-beta",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Se reenvía a OpenRouter."
+          },
+          {
+            "name": "X-Operacion",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "Trabajo de negocio al que pertenece la llamada, como en /v1/chat/completions."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Cuerpo de la API de mensajes de Anthropic, reenviado tal cual. `model` admite los ids de OpenRouter, también los alias `~anthropic/claude-opus-latest`, `~anthropic/claude-sonnet-latest` y `~anthropic/claude-haiku-latest`."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Respuesta de Anthropic tal cual: JSON, o `text/event-stream` con `stream: true`. Lleva `X-Uso-Id`, `X-Upstream: openrouter` y, pasado el aviso de presupuesto, `X-Presupuesto`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Los rechazos de OpenRouter salen sin envolver, con el formato de error de Anthropic (`{\"type\":\"error\",...}`). Los del servicio (`sin_clave`, `clave_invalida`, `bucle`, `cuota_superada`, `presupuesto_agotado`) salen con el sobre de siempre."
+          }
+        }
+      }
+    },
+    "/v1/messages/count_tokens": {
+      "post": {
+        "tags": [
+          "Consultas"
+        ],
+        "summary": "Cuenta tokens con el formato de Anthropic",
+        "description": "Paso directo a OpenRouter. No genera nada: no pasa por los topes ni se anota en el registro de uso. Solo exige clave.",
+        "parameters": [
+          {
+            "name": "anthropic-version",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Se reenvía a OpenRouter."
+          },
+          {
+            "name": "anthropic-beta",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Se reenvía a OpenRouter."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Cuerpo de la API de mensajes de Anthropic, reenviado tal cual. `model` admite los ids de OpenRouter, también los alias `~anthropic/claude-opus-latest`, `~anthropic/claude-sonnet-latest` y `~anthropic/claude-haiku-latest`."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{\"input_tokens\": n}`, tal cual lo devuelve OpenRouter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/uso": {

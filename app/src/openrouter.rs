@@ -14,6 +14,8 @@ use crate::{
 /// Las consultas a un modelo pueden tardar; el resto de llamadas, no.
 const ESPERA_CHAT: Duration = Duration::from_secs(120);
 const ESPERA_CORTA: Duration = Duration::from_secs(20);
+/// Una respuesta de Claude Code en streaming puede durar varios minutos.
+const ESPERA_MENSAJES: Duration = Duration::from_secs(600);
 
 /// Cliente HTTP hacia los upstreams. Es el único sitio del servicio que conoce
 /// las claves: la de OpenRouter desde la etapa 1 y, desde la 9, el token del
@@ -204,6 +206,35 @@ impl Cliente {
             return Err(ErrorApi::de_upstream(upstream, estado, cuerpo));
         }
         Ok(cuerpo)
+    }
+
+    /// `POST /messages` y `/messages/count_tokens` de OpenRouter: el formato
+    /// de mensajes de Anthropic, el que habla Claude Code. Devuelve la
+    /// respuesta sin leer, porque con `stream` se reenvía trozo a trozo; el
+    /// estado y el cuerpo los interpreta quien llama.
+    pub async fn mensajes(
+        &self,
+        ruta: &str,
+        cuerpo: &Value,
+        cabeceras: &[(&'static str, String)],
+    ) -> Result<reqwest::Response, ErrorApi> {
+        let upstream = Upstream::OpenRouter;
+        let (base, clave) = self.acceso(upstream)?;
+        let mut peticion = self
+            .http
+            .post(format!("{base}{ruta}"))
+            .bearer_auth(clave)
+            .header("HTTP-Referer", REFERER)
+            .header("X-Title", TITULO)
+            .json(cuerpo)
+            .timeout(ESPERA_MENSAJES);
+        for (nombre, valor) in cabeceras {
+            peticion = peticion.header(*nombre, valor);
+        }
+        peticion
+            .send()
+            .await
+            .map_err(|e| sin_alcanzar(upstream, "no se pudo lanzar la consulta", e))
     }
 
     /// `GET /generation?id=`: la contabilidad real de una generación ya

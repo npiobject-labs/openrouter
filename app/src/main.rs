@@ -14,6 +14,7 @@ mod video;
 use std::sync::Arc;
 
 use axum::{
+    extract::DefaultBodyLimit,
     http::{
         header::{AUTHORIZATION, CONTENT_TYPE},
         HeaderName, HeaderValue, Method,
@@ -26,6 +27,9 @@ use axum::{
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{catalogo::Catalogo, config::Config, openrouter::Cliente, uso::Uso};
+
+/// Tamaño máximo del cuerpo en /v1/messages.
+const LIMITE_MENSAJES: usize = 32 * 1024 * 1024;
 
 /// Lo que comparten todas las rutas.
 pub struct Servicio {
@@ -68,6 +72,16 @@ async fn main() {
         .route("/estado", get(rutas::estado::estado))
         .route("/models", get(rutas::modelos::modelos))
         .route("/chat/completions", post(rutas::chat::chat))
+        // Claude Code manda conversaciones enteras: el límite de 2 MB de axum
+        // se queda corto en sesiones largas.
+        .route(
+            "/messages",
+            post(rutas::mensajes::mensajes).layer(DefaultBodyLimit::max(LIMITE_MENSAJES)),
+        )
+        .route(
+            "/messages/count_tokens",
+            post(rutas::mensajes::cuenta_tokens).layer(DefaultBodyLimit::max(LIMITE_MENSAJES)),
+        )
         .route("/uso", get(rutas::uso::lista))
         .route("/uso/resumen", get(rutas::uso::resumen))
         .route("/uso/exportar", get(rutas::uso::exportar))

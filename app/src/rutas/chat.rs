@@ -461,7 +461,7 @@ fn referencia_de_precio(registro: &Registro, destino: &Destino) -> String {
 /// Pregunta a OpenRouter qué costó de verdad la generación y lo sustituye en el
 /// registro. Va en segundo plano: el cliente ya tiene su respuesta y no debe
 /// esperar por esto. Si no sale, se queda la estimación del catálogo.
-fn reconcilia(servicio: Arc<Servicio>, id_uso: String, generacion: String) {
+pub(crate) fn reconcilia(servicio: Arc<Servicio>, id_uso: String, generacion: String) {
     tokio::spawn(async move {
         for espera in REINTENTOS {
             tokio::time::sleep(Duration::from_millis(espera)).await;
