@@ -1,0 +1,23 @@
+{
+  "fecha": "2026-11-29T19:55:00+01:00",
+  "titulo": "/v1/messages: Claude Code a través del servicio",
+  "objetivo": "Que Claude Code (un CEO orquestador con subagentes) pueda usar el servicio con una clave de aplicación y su presupuesto.",
+  "prompts": [
+    { "texto": "Utiliza mi app de openrouter" },
+    { "texto": "Añadir el recomendado", "nota": "Opción elegida: añadir /v1/messages al servicio con un PR." }
+  ],
+  "cambios": [
+    "app/src/rutas/mensajes.rs: POST /v1/messages (con streaming) y POST /v1/messages/count_tokens, paso directo a OpenRouter con topes y registro de uso.",
+    "app/src/openrouter.rs: Cliente::mensajes, que devuelve la respuesta sin leer para reenviarla trozo a trozo.",
+    "app/src/main.rs: rutas nuevas con límite de cuerpo de 32 MB.",
+    "docs/openapi.json: versión 0.12.1 con las dos rutas.",
+    "CLAUDE.md: lista de rutas actualizada."
+  ],
+  "fly": null,
+  "pendiente": [
+    "Revisar y fusionar el PR.",
+    "Probar con Claude Code real y una clave de aplicación con tope.",
+    "Avanzar release cuando se pida."
+  ],
+  "notas": "Transcripción de prompts aproximada: la petición llegó desde otro proyecto de agentes."
+}
