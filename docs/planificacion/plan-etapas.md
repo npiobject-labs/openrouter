@@ -593,8 +593,9 @@ reenvía tal cual) y streaming de la voz, que es de la etapa 7.
   resto. La voz de una persona es un dato personal: el campo `provider` del
   cuerpo (`zdr`, `data_collection`) se reenvía tal cual para que la aplicación
   pueda exigir cero retención.
-- **Cada aplicación de audio lleva su propia clave y su tope.** Para DesdeCero,
-  punto de partida de 10 $/mes con aviso a 8 $.
+- **Cada aplicación de audio lleva su propia clave y su tope.** DesdeCero está
+  dada de alta desde el 01/12/2026 como `desdecero`, con 3 $/mes, aviso a
+  1,50 $ y 25 llamadas por minuto.
 - **La verificación no gasta**: sobre de error, validaciones y catálogo. La
   prueba con gasto es un workflow a mano que hace el viaje de ida y vuelta.
 
