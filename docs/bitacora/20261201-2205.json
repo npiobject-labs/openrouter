@@ -1,0 +1,31 @@
+{
+  "fecha": "2026-12-01T22:05:00+01:00",
+  "titulo": "Etapa 13a en main; Fly parado por facturación",
+  "objetivo": "Fusionar la transcripción de audio y verificar su despliegue.",
+  "prompts": [
+    { "texto": "Fusiona el 42, hazlo tú." },
+    { "texto": "No cierra sesión", "nota": "Interpretado como que faltaba el cierre de sesión de CLAUDE.md (resumen, bitácora y copia en Drive)." }
+  ],
+  "cambios": [
+    "Pull request #42 fusionado por squash en main (91b68c0).",
+    "Pages publicado con un workflow_dispatch (run 46743827430) tras fallar el run del push por el artefacto.",
+    "Despliegue en Fly fallido (run 46743572447): la cuenta de Fly tiene facturas pendientes.",
+    "Resumen de cierre en docs/planificacion/sesiones/20261201-2205.md y copias en Drive."
+  ],
+  "sha": "91b68c0",
+  "sha_completo": "91b68c03212a6b856532532d5f911835adbc1883",
+  "run": "46743827430",
+  "pagina": "api.html",
+  "fly": null,
+  "pendiente": [
+    "Poner al día la facturación de Fly y relanzar el despliegue sobre 91b68c0.",
+    "Decidir «OK release» para llevar la 13a al VPS.",
+    "Una transcripción real con la clave de desdecero.",
+    "multipart y etapa 13b (voz)."
+  ],
+  "enlaces": [
+    { "texto": "Run de Pages", "url": "https://github.com/npiobject-labs/openrouter/actions/runs/46743827430" },
+    { "texto": "Run de Fly (fallido)", "url": "https://github.com/npiobject-labs/openrouter/actions/runs/46743572447" }
+  ],
+  "notas": "El SHA de las entradas de las 21:00 y las 22:00 es el de la rama de trabajo; en main los squash son b2340c6 y 91b68c0."
+}
