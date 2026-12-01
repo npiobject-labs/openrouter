@@ -1,0 +1,32 @@
+{
+  "fecha": "2026-12-01T22:00:00+01:00",
+  "titulo": "Etapa 13a: transcripción de audio",
+  "objetivo": "Fusionar el plan de la etapa 13 y entregar su primera mitad: audio a texto.",
+  "prompts": [
+    { "texto": "Ya he conectado open router en mi app con el nombre \"desdecero\"" },
+    { "texto": "He puesto topes en mi app openrouter: Tope 3.00 $ por mes, Aviso 1.50 $, Cuota 25/min" },
+    { "texto": "Fusiona y sigue" }
+  ],
+  "cambios": [
+    "app/src/rutas/audio.rs: POST /v1/audio/transcriptions, con validaciones, tope de 8 MB y cinco pruebas.",
+    "app/src/openrouter.rs: Cliente::transcribe, con espera de 90 s y el id de generación de la cabecera.",
+    "app/src/uso.rs y rutas/uso.rs: columnas tipo y unidades, filtro ?tipo=, agrupar=tipo y las dos columnas al final del CSV.",
+    "docs/openapi.json: versión 0.12.1, la ruta en paths, tres códigos de error nuevos y la etapa 13 como siguiente.",
+    "tools/verificar-servicio.sh: comprobaciones de audio sin gasto.",
+    "CLAUDE.md y plan-etapas.md: la etapa, aprobada y con la 13a entregada."
+  ],
+  "sha": "534cc57",
+  "sha_completo": "534cc57cc08fc7f01b96ece5817bd578b0e2c0a7",
+  "pagina": "api.html",
+  "fly": null,
+  "pendiente": [
+    "Una transcripción real, con gasto, contra Fly.",
+    "Aceptar multipart en la transcripción.",
+    "Etapa 13b: POST /v1/audio/speech, sección «Audio» de la consola, conectar.html y la prueba de ida y vuelta.",
+    "Llevar la etapa al VPS cuando el dueño diga «OK release»."
+  ],
+  "enlaces": [
+    { "texto": "Guía de transcripción de OpenRouter", "url": "https://openrouter.ai/docs/guides/overview/multimodal/stt.md" }
+  ],
+  "notas": "El SHA es el del commit del código en la rama de trabajo; con squash, en main será otro. La consola aún no tiene sección de audio: llega con la 13b."
+}
