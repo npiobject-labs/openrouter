@@ -519,6 +519,185 @@ Orden nuevo:
 2. **R1 y R2 con `rq:`**: catálogo y llamadas a Requesty, cuando estén sus claves.
 3. **V1 y V2**: vídeo, cuando esté la clave de Higgsfield.
 
+## Etapa 13 — Audio: transcripción y voz (propuesta del 01/12/2026, pendiente de aprobación)
+
+Petición del dueño: que las aplicaciones que hablan y escuchan compren también
+el audio aquí. La primera es **DesdeCero**, una app para aprender español
+conversando por turnos: graba al alumno, le contesta un modelo y le lee la
+respuesta. Hoy puede pedir el texto por `/v1/chat/completions`, pero no tiene
+por dónde pedir ni la transcripción ni la voz.
+
+Por qué hoy no se puede: el servicio solo reenvía `/chat/completions`, `/models`
+y `/videos`. OpenRouter sirve el audio en **dos rutas aparte**, con la forma de
+la API de audio de OpenAI:
+
+- `POST /api/v1/audio/transcriptions`: audio a texto. Cuerpo JSON
+  `{model, input_audio: {data, format}, language?, temperature?,
+  response_format?}` con el audio en base64 sin prefijo de data URI, o
+  `multipart` con `file`. Formatos `wav`, `mp3`, `flac`, `m4a`, `ogg`, `webm` y
+  `aac`. Devuelve `{text, usage: {seconds, input_tokens, output_tokens,
+  total_tokens, cost}}` y la cabecera `X-Generation-Id`. Se cobra por segundo
+  de audio o por tokens, según el modelo. El proveedor corta a los 60 s de
+  proceso y el `multipart` admite hasta 25 MB.
+- `POST /api/v1/audio/speech`: texto a voz. Cuerpo JSON `{model, input,
+  voice, response_format?, speed?, instructions?}`. Devuelve **bytes de
+  audio**, no JSON (`audio/mpeg` o `audio/pcm`), con `X-Generation-Id` y **sin
+  ninguna cabecera de coste**. Se cobra por carácter de entrada en casi todos
+  los modelos. Su formato por defecto es `pcm`; algunos modelos solo dan uno de
+  los dos.
+
+Los modelos de cada una se listan con `output_modalities=speech` y
+`output_modalities=transcription`, que el catálogo ya trae desde la etapa 9
+(`/v1/models?salida=speech` y `?salida=transcription`). Todo esto se ha leído
+en la documentación de OpenRouter el 01/12/2026 (guías de texto a voz y de
+transcripción); no se ha hecho ninguna llamada.
+
+Lo que **no** entra: voz a voz en tiempo real (no se ha encontrado en
+OpenRouter y pide WebSocket), audio dentro del chat (un mensaje con
+`input_audio` ya pasa hoy por `/v1/chat/completions`, porque el cuerpo se
+reenvía tal cual) y streaming de la voz, que es de la etapa 7.
+
+### Decisiones que fija esta propuesta
+
+- **Dos rutas propias con el nombre de la API de OpenAI**:
+  `POST /v1/audio/transcriptions` y `POST /v1/audio/speech`. Un cliente del SDK
+  de OpenAI cambia la URL base y funciona. Nada de lo publicado cambia.
+- **Solo OpenRouter en esta etapa.** Un `model` con prefijo (`hf:`, `rq:`,
+  `<fuente>:`) responde `400 upstream_sin_audio`. Sin respaldo automático: no
+  hay un segundo proveedor con el mismo modelo que comprobar. Las fuentes
+  declarativas con audio quedan para después.
+- **`model` es obligatorio.** No hay modelo de audio por defecto hasta medir
+  cuál conviene; entonces serán dos variables opcionales,
+  `MODELO_TRANSCRIPCION_DEFECTO` y `MODELO_VOZ_DEFECTO`.
+- **La voz sale en `mp3` si no se pide formato**, que es lo que reproduce un
+  navegador sin más y el valor por defecto de la API de OpenAI. Quien quiera
+  `pcm` lo pide. Si el modelo solo da el otro, el `400` de OpenRouter vuelve
+  con nuestro sobre y su cuerpo en `error.upstream`.
+- **Topes de tamaño propios, pensados para turnos de conversación**: cuerpo de
+  transcripción de hasta 8 MB (`413 audio_demasiado_grande`) y texto a voz de
+  hasta 4.000 caracteres (`400 texto_demasiado_largo`). Un turno de 30 s en
+  `webm` son unos cientos de KB. Dictados largos no son el caso de uso; si
+  llega, se sube el tope.
+- **Mismos controles que el chat, en el mismo orden** (`guardia.rs`):
+  cortacircuitos por huella del cuerpo, cuota por minuto y presupuesto. La
+  misma frase pedida cinco veces en un minuto se corta con `429 bucle`: quien
+  repite frases fijas debe guardar el audio, no volver a pedirlo.
+- **Cada llamada es un registro de uso**, con dos columnas nuevas en `uso`:
+  `tipo` (`chat`, `transcripcion`, `voz`; los registros anteriores se leen como
+  `chat`) y `unidades` (segundos de audio o caracteres de texto). `/v1/uso` y
+  sus hermanas ganan `?tipo=`, y el resumen `agrupar=tipo`.
+- **Coste**: la transcripción anota el real de `usage.cost` al momento. La voz
+  no lo trae: se estima con caracteres × precio del catálogo y se reconcilia
+  después con `GET /generation` usando `X-Generation-Id`, igual que el chat.
+- **El servicio no guarda ni el audio ni el texto**, solo metadatos, como en el
+  resto. La voz de una persona es un dato personal: el campo `provider` del
+  cuerpo (`zdr`, `data_collection`) se reenvía tal cual para que la aplicación
+  pueda exigir cero retención.
+- **Cada aplicación de audio lleva su propia clave y su tope.** Para DesdeCero,
+  punto de partida de 10 $/mes con aviso a 8 $.
+- **La verificación no gasta**: sobre de error, validaciones y catálogo. La
+  prueba con gasto es un workflow a mano que hace el viaje de ida y vuelta.
+
+### Etapa 13a — Transcripción (`POST /v1/audio/transcriptions`)
+
+Primero, porque devuelve JSON con su coste y reutiliza casi todo el camino del
+chat.
+
+- Cuerpo JSON como el de OpenRouter, reenviado tal cual salvo las validaciones:
+  objeto JSON, `model` presente y sin prefijo, `input_audio.data` e
+  `input_audio.format` presentes. Lo demás (`language`, `temperature`,
+  `response_format`, `provider`) pasa sin tocar.
+- Límite de cuerpo de la ruta a 8 MB (`DefaultBodyLimit` solo en esta ruta; el
+  resto del servicio sigue con el de axum).
+- `Cliente::transcribe` en `app/src/openrouter.rs`, con espera de 90 s: el
+  proveedor corta a los 60.
+- Respuesta: el JSON de OpenRouter sin cambios, más `X-Uso-Id` y `X-Upstream`.
+- Registro: `tipo = "transcripcion"`, `unidades` = `usage.seconds`, tokens de
+  `usage`, coste de `usage.cost` con `coste_origen = "openrouter"`,
+  `id_openrouter` = `X-Generation-Id`.
+- Errores nuevos: `upstream_sin_audio` (400), `audio_demasiado_grande` (413).
+  Los de OpenRouter salen como `openrouter_rechaza` /
+  `openrouter_inalcanzable` / `openrouter_tardo_demasiado`.
+- `multipart` (el que manda el SDK de OpenAI con `file`): se acepta y se
+  convierte a JSON con base64 antes de salir. Pide la feature `multipart` de
+  axum. Si complica la entrega, sale en un segundo commit de la misma etapa: el
+  JSON no espera por él.
+- [SUPUESTO] `usage.cost` llega en todas las transcripciones. Plan B: estimar
+  con `usage.seconds` × precio del catálogo y marcar `coste_origen =
+  "estimado"`.
+- [SUPUESTO] El catálogo ya expone el precio por segundo de los modelos de
+  transcripción en algún campo de `pricing`. Plan B: leerlo en esta etapa y
+  añadir el campo a `Precios` en `catalogo.rs`.
+
+Verificación en `tools/verificar-servicio.sh` (sin gasto): `401` sin clave;
+`400 cuerpo_invalido` sin `model` y sin `input_audio`; `400
+upstream_sin_audio` con `hf:…`; `413` con un cuerpo de más de 8 MB; y, con
+clave de OpenRouter, `/v1/models?salida=transcription` con al menos un modelo.
+
+### Etapa 13b — Voz (`POST /v1/audio/speech`)
+
+- Cuerpo JSON como el de OpenRouter. Validaciones: `model` presente y sin
+  prefijo, `input` texto no vacío de hasta 4.000 caracteres. Si no viene
+  `response_format`, se pone `mp3`. `voice`, `speed`, `instructions` y
+  `provider` pasan sin tocar.
+- `input` como array de turnos (varios locutores) e `input_references`
+  (clonación de voz) **se rechazan** con `400 cuerpo_invalido` en esta etapa:
+  clonar voces no es un caso de uso pedido y merece su propia decisión.
+- `Cliente::habla` devuelve bytes, tipo de contenido y `X-Generation-Id`. La
+  respuesta se junta entera antes de devolverla; una frase son decenas de KB.
+  Enviarla según llega es de la etapa 7.
+- Respuesta: los bytes con su `Content-Type`, más `X-Uso-Id` y `X-Upstream`.
+  Los errores, con el sobre JSON de siempre.
+- Registro: `tipo = "voz"`, `unidades` = caracteres de `input`, coste estimado
+  con el precio por carácter del catálogo y reconciliado en segundo plano.
+- El catálogo gana `voces` por modelo (de `supported_voices`), para que la
+  consola y las aplicaciones no tengan que adivinarlas.
+- Error nuevo: `texto_demasiado_largo` (400).
+- [SUPUESTO] `GET /generation` conoce las generaciones de voz y da su coste.
+  Plan B: el registro se queda en `estimado`, que para precio por carácter es
+  exacto salvo redondeo.
+- [SUPUESTO] El precio por carácter viene en `pricing` del catálogo. Plan B:
+  campo nuevo en `Precios`, como en 13a; si un modelo cobra por segundo de
+  audio generado, su coste queda `None` hasta reconciliar.
+- [SUPUESTO] Hay voces en español de España con calidad suficiente para un
+  alumno. Plan B: se decide con la prueba a mano, oyendo dos o tres modelos; no
+  bloquea la etapa.
+
+Verificación sin gasto: `400 cuerpo_invalido` sin `input`; `400
+texto_demasiado_largo` con 4.001 caracteres; `400 upstream_sin_audio`; `400`
+con `input_references`; y, con clave, `/v1/models?salida=speech` con al menos
+un modelo y sus `voces`.
+
+### Cierre de la etapa
+
+- `docs/openapi.json`: las dos rutas pasan a `paths`, los códigos nuevos a
+  `x-codigos-de-error`, `info.version` a `0.13.0` y la etapa a `entregada`.
+  `/v1/uso` documenta `tipo` y `unidades`.
+- `docs/consola.html` gana una sección «Audio»: escribir una frase, elegir
+  modelo y voz, oírla y ver lo que costó; y grabar con el micrófono o subir un
+  fichero, transcribirlo y ver texto, segundos y coste.
+- `docs/conectar.html` y `integracion-gestionpresupuestos.md` añaden el
+  fragmento de código de las dos rutas y la regla de guardar el audio de las
+  frases fijas.
+- `probar-upstreams.yml` gana la opción «audio»: sintetiza «Son doce euros con
+  cincuenta.» con el modelo de voz más barato, transcribe el resultado con el
+  de transcripción más barato y falla si el texto no contiene «doce». Comprueba
+  de paso que los dos registros de uso existen con su `tipo` y su coste. Gasta
+  fracciones de céntimo.
+- `CLAUDE.md` anota las rutas, las columnas nuevas y los topes de tamaño.
+
+### Orden y dependencias
+
+13a antes que 13b. La etapa **se adelanta a la 7 (streaming) y a la 8 (alias)**,
+como hicieron las de Requesty y vídeo: no depende de ellas y desbloquea a un
+consumidor. No necesita ningún secreto nuevo, porque usa la clave de OpenRouter
+que ya hay. Llega al VPS cuando el dueño dice «OK release»; DesdeCero se da de
+alta en `conectar.html` y no hace su primera llamada de audio hasta entonces.
+
+Lo que DesdeCero gana después con la etapa 7: empezar a oír la respuesta antes
+de que termine de generarse. Sin ella, cada turno son tres llamadas seguidas
+(transcripción, chat y voz) y unos segundos de espera.
+
 ## Después (sin orden ni compromiso)
 
 Especificación OpenAPI publicada en `docs/`, salida estructurada validada contra

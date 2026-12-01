@@ -3644,6 +3644,27 @@
         }
       ],
       "nota": "Un proveedor más ya no es una etapa: cualquier API compatible con OpenAI (Groq, DeepInfra, Mistral, un vLLM u Ollama por túnel…) se da de alta en caliente desde la consola, con su clave cifrada en la base, salud comprobada y catálogo en caché de una hora. Mismos topes y misma medición que el resto."
+    },
+    {
+      "numero": 13,
+      "titulo": "Audio: transcripción y voz",
+      "estado": "planificada",
+      "rutas": [
+        {
+          "metodo": "POST",
+          "ruta": "/v1/audio/transcriptions"
+        },
+        {
+          "metodo": "POST",
+          "ruta": "/v1/audio/speech"
+        },
+        {
+          "metodo": "GET",
+          "ruta": "/v1/uso",
+          "nota": "?tipo=, y agrupar=tipo en el resumen"
+        }
+      ],
+      "nota": "Audio a texto y texto a voz con la forma de la API de audio de OpenAI, solo por OpenRouter. Mismos topes y misma medición que el chat: cada llamada es un registro de uso con su tipo, sus segundos o caracteres y su coste. El servicio no guarda ni el audio ni el texto. Propuesta pendiente de aprobación."
     }
   ]
 }
