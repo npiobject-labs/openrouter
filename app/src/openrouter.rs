@@ -14,6 +14,9 @@ use crate::{
 /// Las consultas a un modelo pueden tardar; el resto de llamadas, no.
 const ESPERA_CHAT: Duration = Duration::from_secs(120);
 const ESPERA_CORTA: Duration = Duration::from_secs(20);
+/// El proveedor de una transcripción corta a los 60 s de proceso: con 90 el
+/// que corta es él, y su error llega entero.
+const ESPERA_AUDIO: Duration = Duration::from_secs(90);
 
 /// Cliente HTTP hacia los upstreams. Es el único sitio del servicio que conoce
 /// las claves: la de OpenRouter desde la etapa 1 y, desde la 9, el token del
@@ -204,6 +207,42 @@ impl Cliente {
             return Err(ErrorApi::de_upstream(upstream, estado, cuerpo));
         }
         Ok(cuerpo)
+    }
+
+    /// `POST /audio/transcriptions`: audio a texto, solo en OpenRouter. El
+    /// cuerpo se reenvía tal cual y vuelve su JSON (`text` y `usage`, con el
+    /// coste real) junto al id de la generación, que viaja en la cabecera
+    /// `X-Generation-Id` y no en el cuerpo.
+    pub async fn transcribe(&self, cuerpo: &Value) -> Result<(Value, Option<String>), ErrorApi> {
+        let upstream = Upstream::OpenRouter;
+        let (base, clave) = self.acceso(upstream)?;
+        let respuesta = self
+            .http
+            .post(format!("{base}/audio/transcriptions"))
+            .bearer_auth(clave)
+            .header("HTTP-Referer", REFERER)
+            .header("X-Title", TITULO)
+            .json(cuerpo)
+            .timeout(ESPERA_AUDIO)
+            .send()
+            .await
+            .map_err(|e| sin_alcanzar(upstream, "no se pudo lanzar la transcripción", e))?;
+
+        let estado = respuesta.status();
+        let generacion = respuesta
+            .headers()
+            .get("x-generation-id")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let cuerpo: Value = respuesta
+            .json()
+            .await
+            .map_err(|e| respuesta_ilegible(upstream, e))?;
+
+        if !estado.is_success() {
+            return Err(ErrorApi::de_upstream(upstream, estado, cuerpo));
+        }
+        Ok((cuerpo, generacion))
     }
 
     /// `GET /generation?id=`: la contabilidad real de una generación ya

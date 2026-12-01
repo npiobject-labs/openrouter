@@ -14,6 +14,7 @@ mod video;
 use std::sync::Arc;
 
 use axum::{
+    extract::DefaultBodyLimit,
     http::{
         header::{AUTHORIZATION, CONTENT_TYPE},
         HeaderName, HeaderValue, Method,
@@ -68,6 +69,13 @@ async fn main() {
         .route("/estado", get(rutas::estado::estado))
         .route("/models", get(rutas::modelos::modelos))
         .route("/chat/completions", post(rutas::chat::chat))
+        // El audio viaja en base64 dentro del JSON: esta ruta, y solo esta,
+        // admite un cuerpo mayor que los 2 MB que axum da por defecto.
+        .route(
+            "/audio/transcriptions",
+            post(rutas::audio::transcripciones)
+                .layer(DefaultBodyLimit::max(rutas::audio::TOPE_CUERPO)),
+        )
         .route("/uso", get(rutas::uso::lista))
         .route("/uso/resumen", get(rutas::uso::resumen))
         .route("/uso/exportar", get(rutas::uso::exportar))
