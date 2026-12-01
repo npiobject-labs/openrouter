@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "openrouter · servicio",
-    "version": "0.12.0",
+    "version": "0.12.1",
     "summary": "Pasarela propia sobre OpenRouter y el router de Hugging Face, pensada para ser llamada por otras aplicaciones.",
     "description": "Esto no es una aplicación con interfaz: es un conjunto de servicios HTTP. La clave de OpenRouter vive solo en el backend y nunca sale de él. Cada aplicación consumidora tiene su propia clave, que se da de alta y se revoca sin tocar el despliegue.\n\nEl contrato sigue el de la API de OpenAI donde existe equivalente, así que cualquier cliente de OpenAI funciona cambiando la URL base. Lo propio del servicio va en rutas propias y en cabeceras `X-...`. Una ruta publicada no se rompe: lo incompatible iría a `/v2/`.\n\nLa versión de este documento acompaña a la etapa entregada: `0.6.0` es la etapa 6; `0.6.2` amplía `/v1/models` con descripción, precios completos, modalidades de salida y parámetros, sin cambiar nada de lo publicado; `0.6.4` entrega la etapa 9 (catálogo completo de OpenRouter y compra en el router de Hugging Face con el prefijo `hf:`), también sin cambiar nada: solo añade campos, parámetros y códigos. Las etapas 7 y 8 siguen pendientes.",
     "license": {
@@ -60,6 +60,10 @@
     {
       "name": "Fuentes",
       "description": "Fuentes declarativas (etapa 12): cualquier API compatible con OpenAI se da de alta en caliente y sus modelos se piden como `<fuente>:<modelo>`, con los mismos topes y la misma medición."
+    },
+    {
+      "name": "Audio",
+      "description": "Audio a texto (etapa 13a). El texto a voz llega con la 13b. Solo por OpenRouter, con los mismos topes y la misma medición que el chat."
     }
   ],
   "paths": {
@@ -602,6 +606,20 @@
               ]
             },
             "example": "hf"
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "description": "Solo las llamadas de ese tipo: `chat`, `transcripcion` o `voz`. Las anteriores a la etapa 13 cuentan como `chat`. Otro valor responde `400 tipo_desconocido`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "transcripcion",
+                "voz"
+              ]
+            },
+            "example": "transcripcion"
           }
         ],
         "responses": {
@@ -761,7 +779,7 @@
           {
             "name": "agrupar",
             "in": "query",
-            "description": "`dia` (por defecto), `modelo`, `app`, `operacion` (el valor de `X-Operacion`; las llamadas sin cabecera van al grupo `(sin operacion)`) o `upstream` (`openrouter` o `hf`).",
+            "description": "`dia` (por defecto), `modelo`, `app`, `operacion` (el valor de `X-Operacion`; las llamadas sin cabecera van al grupo `(sin operacion)`) o `upstream` (`openrouter` o `hf`), o `tipo` (`chat`, `transcripcion`, `voz`); cada grupo trae además `unidades`: segundos de audio o caracteres de texto.",
             "schema": {
               "type": "string",
               "enum": [
@@ -769,7 +787,8 @@
                 "modelo",
                 "app",
                 "operacion",
-                "upstream"
+                "upstream",
+                "tipo"
               ],
               "default": "dia"
             },
@@ -805,6 +824,20 @@
               ]
             },
             "example": "hf"
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "description": "Solo las llamadas de ese tipo: `chat`, `transcripcion` o `voz`. Las anteriores a la etapa 13 cuentan como `chat`. Otro valor responde `400 tipo_desconocido`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "transcripcion",
+                "voz"
+              ]
+            },
+            "example": "transcripcion"
           }
         ],
         "responses": {
@@ -968,6 +1001,20 @@
               ]
             },
             "example": "hf"
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "description": "Solo las llamadas de ese tipo: `chat`, `transcripcion` o `voz`. Las anteriores a la etapa 13 cuentan como `chat`. Otro valor responde `400 tipo_desconocido`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "transcripcion",
+                "voz"
+              ]
+            },
+            "example": "transcripcion"
           }
         ],
         "responses": {
@@ -2088,6 +2135,220 @@
           }
         }
       }
+    },
+    "/v1/audio/transcriptions": {
+      "post": {
+        "tags": [
+          "Audio"
+        ],
+        "summary": "Transcribe un audio",
+        "description": "Audio a texto, con la forma de la ruta de transcripción de OpenRouter, que es la de la API de audio de OpenAI. El cuerpo se reenvía tal cual: el servicio solo comprueba que trae `model` e `input_audio` con `data` y `format`.\n\nSolo se compra en OpenRouter: un `model` con prefijo (`hf:`, `rq:`, `<fuente>:`) responde `400 upstream_sin_audio`. No hay modelo por defecto; los de transcripción están en `/v1/models?salida=transcription`. Sin respaldo automático.\n\nEl cuerpo puede pesar hasta 8 MB (unos 6 MB de audio, porque va en base64); por encima, `413 audio_demasiado_grande`. El proveedor corta a los 60 segundos de proceso. De momento solo JSON: el `multipart` con `file` que manda el SDK de OpenAI no se acepta todavía.\n\nPasa por los mismos controles que el chat (cortacircuitos, cuota y presupuesto) y deja un registro de uso con `tipo: \"transcripcion\"`, los segundos de audio en `unidades` y el coste real de `usage.cost`. El mismo audio enviado cinco veces en un minuto se corta con `429 bucle`. El servicio no guarda ni el audio ni el texto; `provider` (`zdr`, `data_collection`) se reenvía para que puedas exigir cero retención.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "input_audio"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Id del modelo de transcripción en OpenRouter, sin prefijo."
+                  },
+                  "input_audio": {
+                    "type": "object",
+                    "required": [
+                      "data",
+                      "format"
+                    ],
+                    "properties": {
+                      "data": {
+                        "type": "string",
+                        "description": "El audio en base64, sin prefijo de data URI."
+                      },
+                      "format": {
+                        "type": "string",
+                        "description": "`wav`, `mp3`, `flac`, `m4a`, `ogg`, `webm` o `aac`; cuáles admite depende del proveedor."
+                      }
+                    }
+                  },
+                  "language": {
+                    "type": "string",
+                    "description": "Código ISO-639-1 (`es`, `zh`). Sin él, se detecta."
+                  },
+                  "temperature": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "response_format": {
+                    "type": "string",
+                    "enum": [
+                      "json",
+                      "verbose_json"
+                    ],
+                    "default": "json"
+                  },
+                  "provider": {
+                    "type": "object",
+                    "description": "Preferencias de política de datos de OpenRouter (`zdr`, `data_collection`) y opciones por proveedor."
+                  }
+                }
+              },
+              "example": {
+                "model": "openai/whisper-1",
+                "input_audio": {
+                  "data": "UklGRiQAAABXQVZF...",
+                  "format": "wav"
+                },
+                "language": "es"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La transcripción, tal como la devuelve OpenRouter.",
+            "headers": {
+              "X-Uso-Id": {
+                "description": "Identificador del registro de uso de esta llamada. También viaja en las respuestas de error, cuando el fallo ocurrió tras salir hacia OpenRouter.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Presupuesto": {
+                "description": "Aparece cuando el gasto del periodo ha pasado el umbral de aviso. No corta la llamada: es para que la aplicación sepa que se acerca al tope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Upstream": {
+                "description": "Quién respondió: `openrouter`, `hf` o `rq`.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "openrouter",
+                    "hf",
+                    "rq"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "seconds": {
+                          "type": "number"
+                        },
+                        "input_tokens": {
+                          "type": "integer"
+                        },
+                        "output_tokens": {
+                          "type": "integer"
+                        },
+                        "total_tokens": {
+                          "type": "integer"
+                        },
+                        "cost": {
+                          "type": "number",
+                          "description": "Dólares."
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "text": "Son doce euros con cincuenta.",
+                  "usage": {
+                    "seconds": 3.1,
+                    "input_tokens": 31,
+                    "output_tokens": 9,
+                    "total_tokens": 40,
+                    "cost": 0.00017
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PeticionInvalida"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAutorizado"
+          },
+          "402": {
+            "description": "Presupuesto agotado, o crédito insuficiente en OpenRouter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "ok": false,
+                  "error": {
+                    "message": "Esta aplicación lleva 5.10 $ gastados y su presupuesto por mes es de 5.00 $.",
+                    "code": "presupuesto_agotado",
+                    "type": "insufficient_quota"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "El cuerpo pasa de 8 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "ok": false,
+                  "error": {
+                    "message": "El cuerpo pasa de 8 MB. Parte el audio en trozos más cortos.",
+                    "code": "audio_demasiado_grande",
+                    "type": "invalid_request_error"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Cuota por minuto superada, o la misma consulta repetida demasiadas veces seguidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "ok": false,
+                  "error": {
+                    "message": "La misma consulta se ha repetido 5 veces en 60 segundos. Parece un bucle, así que se corta para no gastar crédito.",
+                    "code": "bucle",
+                    "type": "rate_limit_error"
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/FalloDeProveedor"
+          },
+          "503": {
+            "$ref": "#/components/responses/SinConfigurar"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2625,6 +2886,22 @@
               "hf"
             ],
             "description": "A quién se le compró. Los registros anteriores a 0.6.4 se leen como `openrouter`."
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "transcripcion",
+              "voz"
+            ],
+            "description": "Qué se compró. Desde la etapa 13."
+          },
+          "unidades": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Segundos de audio en una transcripción, caracteres en una voz; `null` en el chat."
           }
         },
         "required": [
@@ -3410,6 +3687,21 @@
       "code": "sin_guardar",
       "http": 500,
       "cuando": "No se pudo cifrar la clave o guardar la fuente en la base."
+    },
+    {
+      "code": "upstream_sin_audio",
+      "http": 400,
+      "cuando": "Se pidió audio con un modelo con prefijo (`hf:`, `rq:`, `<fuente>:`). El audio solo se compra en OpenRouter: pide el modelo sin prefijo."
+    },
+    {
+      "code": "audio_demasiado_grande",
+      "http": 413,
+      "cuando": "El cuerpo de una transcripción pasa de 8 MB. Parte el audio."
+    },
+    {
+      "code": "tipo_desconocido",
+      "http": 400,
+      "cuando": "`?tipo=` en `/v1/uso` y hermanas con un valor que no es `chat`, `transcripcion` ni `voz`."
     }
   ],
   "x-etapas": [
@@ -3648,23 +3940,25 @@
     {
       "numero": 13,
       "titulo": "Audio: transcripción y voz",
-      "estado": "planificada",
+      "estado": "siguiente",
       "rutas": [
         {
           "metodo": "POST",
-          "ruta": "/v1/audio/transcriptions"
+          "ruta": "/v1/audio/transcriptions",
+          "nota": "entregada (13a), solo JSON"
         },
         {
           "metodo": "POST",
-          "ruta": "/v1/audio/speech"
+          "ruta": "/v1/audio/speech",
+          "nota": "pendiente (13b)"
         },
         {
           "metodo": "GET",
           "ruta": "/v1/uso",
-          "nota": "?tipo=, y agrupar=tipo en el resumen"
+          "nota": "?tipo=, y agrupar=tipo en el resumen; entregado"
         }
       ],
-      "nota": "Audio a texto y texto a voz con la forma de la API de audio de OpenAI, solo por OpenRouter. Mismos topes y misma medición que el chat: cada llamada es un registro de uso con su tipo, sus segundos o caracteres y su coste. El servicio no guarda ni el audio ni el texto. Propuesta pendiente de aprobación."
+      "nota": "Audio a texto y texto a voz con la forma de la API de audio de OpenAI, solo por OpenRouter. Mismos topes y misma medición que el chat: cada llamada es un registro de uso con su tipo, sus segundos o caracteres y su coste. El servicio no guarda ni el audio ni el texto. La transcripción (13a) ya responde; la voz (13b) es lo siguiente."
     }
   ]
 }

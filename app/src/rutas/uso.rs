@@ -37,9 +37,16 @@ pub async fn lista(
     let app = filtro_de_app(&quien, &parametros);
     let operacion = filtro_de_operacion(&parametros);
     let upstream = filtro_de_upstream(&servicio, &parametros)?;
+    let tipo = filtro_de_tipo(&parametros)?;
     Ok(Json(json!({
         "object": "list",
-        "data": servicio.uso.ultimos(n, app.as_deref(), operacion.as_deref(), upstream.as_deref()),
+        "data": servicio.uso.ultimos_de_tipo(
+            n,
+            app.as_deref(),
+            operacion.as_deref(),
+            upstream.as_deref(),
+            tipo.as_deref(),
+        ),
         "total": servicio.uso.total(),
     })))
 }
@@ -80,13 +87,15 @@ pub async fn resumen(
     let app = filtro_de_app(&quien, &parametros);
     let operacion = filtro_de_operacion(&parametros);
     let upstream = filtro_de_upstream(&servicio, &parametros)?;
-    let filas = servicio.uso.resumen(
+    let tipo = filtro_de_tipo(&parametros)?;
+    let filas = servicio.uso.resumen_de_tipo(
         intervalo(&parametros, "desde").as_deref(),
         intervalo(&parametros, "hasta").as_deref(),
         &agrupar,
         app.as_deref(),
         operacion.as_deref(),
         upstream.as_deref(),
+        tipo.as_deref(),
     );
 
     // Los contadores se suman como enteros: un "llamadas: 3.0" en el JSON
@@ -111,6 +120,7 @@ pub async fn resumen(
             Agrupacion::App => "app",
             Agrupacion::Operacion => "operacion",
             Agrupacion::Upstream => "upstream",
+            Agrupacion::Tipo => "tipo",
             Agrupacion::Dia => "dia",
         },
         "data": filas,
@@ -141,26 +151,29 @@ pub async fn exportar(
     let app = filtro_de_app(&quien, &parametros);
     let operacion = filtro_de_operacion(&parametros);
     let upstream = filtro_de_upstream(&servicio, &parametros)?;
-    let registros = servicio.uso.intervalo(
+    let tipo = filtro_de_tipo(&parametros)?;
+    let registros = servicio.uso.intervalo_de_tipo(
         intervalo(&parametros, "desde").as_deref(),
         intervalo(&parametros, "hasta").as_deref(),
         app.as_deref(),
         operacion.as_deref(),
         upstream.as_deref(),
+        tipo.as_deref(),
     );
 
     match formato {
         "json" => Ok(Json(json!({ "object": "list", "data": registros })).into_response()),
         "csv" => {
-            // La columna `upstream` va al final: quien lea por cabecera la
+            // Las columnas nuevas van al final (`upstream` en la etapa 9,
+            // `tipo` y `unidades` en la 13): quien lea por cabecera las
             // encuentra y quien lea por posición no pierde ninguna de antes.
             let mut csv = String::from(
                 "id,fecha,modelo_pedido,modelo_servido,proveedor,tokens_entrada,tokens_salida,\
-tokens_razonamiento,tokens_cache,coste,coste_origen,latencia_ms,motivo_fin,estado,upstream\n",
+tokens_razonamiento,tokens_cache,coste,coste_origen,latencia_ms,motivo_fin,estado,upstream,tipo,unidades\n",
             );
             for r in &registros {
                 csv.push_str(&format!(
-                    "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+                    "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
                     campo(&r.id),
                     campo(&r.fecha),
                     campo(&r.modelo_pedido),
@@ -176,6 +189,8 @@ tokens_razonamiento,tokens_cache,coste,coste_origen,latencia_ms,motivo_fin,estad
                     campo(r.motivo_fin.as_deref().unwrap_or("")),
                     r.estado,
                     campo(&r.upstream),
+                    campo(&r.tipo),
+                    r.unidades.map(|u| u.to_string()).unwrap_or_default(),
                 ));
             }
             Ok((
@@ -251,6 +266,29 @@ pub fn filtro_de_upstream(
         return Ok(Some(valor.to_string()));
     }
     Err(upstream_desconocido(valor))
+}
+
+/// `?tipo=`: solo el chat, las transcripciones o las voces. Un valor que no es
+/// ninguno de los tres es un error de quien llama, no una lista vacía.
+pub fn filtro_de_tipo(parametros: &HashMap<String, String>) -> Result<Option<String>, ErrorApi> {
+    let Some(valor) = parametros
+        .get("tipo")
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+    else {
+        return Ok(None);
+    };
+    if crate::uso::TIPOS.contains(&valor) {
+        return Ok(Some(valor.to_string()));
+    }
+    Err(ErrorApi::nuevo(
+        StatusCode::BAD_REQUEST,
+        "tipo_desconocido",
+        format!(
+            "No hay ningún tipo de uso llamado \"{valor}\"; los que hay son {}.",
+            crate::uso::TIPOS.join(", ")
+        ),
+    ))
 }
 
 /// El 400 de un `?upstream=` que no es ninguno de los que hay.

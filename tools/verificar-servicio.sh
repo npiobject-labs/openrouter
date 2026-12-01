@@ -135,6 +135,26 @@ http="$(curl -s -o "$tmp/baja.json" -w '%{http_code}' --max-time 20 "${auth[@]}"
 [ "${http}" = "200" ] || { cat "$tmp/baja.json"; fallo "DELETE /v1/fuentes/verificacion respondio ${http}."; }
 ok "/v1/fuentes: $(jq '[.data[] | select(.declarativa)] | length' "$tmp/fuentes.json") declarativas (cifrado=$(jq -r '.cifrado' "$tmp/fuentes.json")); alta y baja en caliente"
 
+# --- /v1/audio/transcriptions (etapa 13a): lo que se rechaza antes de salir,
+# que no gasta. Sin modelo, con un modelo de otro upstream, con un cuerpo de
+# mas de 8 MB y con un ?tipo= que no existe.
+audio_error() {
+  local que="$1" esperado="$2" codigo="$3"; shift 3
+  http="$(curl -s -o "$tmp/audio.json" -w '%{http_code}' --max-time 40 "${auth[@]}" -H 'Content-Type: application/json' "$@" || true)"
+  [ "${http}" = "${esperado}" ] && jq -e --arg c "${codigo}" '.ok == false and .error.code == $c' "$tmp/audio.json" > /dev/null \
+    || { head -c 600 "$tmp/audio.json"; fallo "audio: ${que} respondio ${http}, se esperaba ${esperado} ${codigo}."; }
+}
+audio_error "sin model" 400 cuerpo_invalido -d '{"input_audio":{"data":"UklGRg==","format":"wav"}}' "${base}/v1/audio/transcriptions"
+audio_error "sin input_audio" 400 cuerpo_invalido -d '{"model":"openai/whisper-1"}' "${base}/v1/audio/transcriptions"
+audio_error "modelo hf:" 400 upstream_sin_audio -d '{"model":"hf:openai/whisper-large-v3","input_audio":{"data":"UklGRg==","format":"wav"}}' "${base}/v1/audio/transcriptions"
+{ printf '{"model":"openai/whisper-1","input_audio":{"format":"wav","data":"'; head -c 9000000 /dev/zero | tr '\0' 'A'; printf '"}}'; } > "$tmp/grande.json"
+audio_error "cuerpo de 9 MB" 413 audio_demasiado_grande --data-binary "@$tmp/grande.json" "${base}/v1/audio/transcriptions"
+audio_error "?tipo= desconocido" 400 tipo_desconocido "${base}/v1/uso?tipo=nada"
+http="$(curl -s -o "$tmp/tipo.json" -w '%{http_code}' --max-time 20 "${auth[@]}" "${base}/v1/uso/resumen?agrupar=tipo" || true)"
+[ "${http}" = "200" ] && jq -e '.agrupar == "tipo"' "$tmp/tipo.json" > /dev/null \
+  || { cat "$tmp/tipo.json"; fallo "/v1/uso/resumen?agrupar=tipo respondio ${http}."; }
+ok "/v1/audio/transcriptions: validaciones, tope de 8 MB y uso por tipo"
+
 # --- /v1/models?upstream=hf: el catalogo del router de Hugging Face ---
 # Con HF_TOKEN tiene que responder; sin el, 503 con el sobre habitual y un
 # codigo propio, porque el resto del servicio sigue funcionando.

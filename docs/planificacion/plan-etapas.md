@@ -519,7 +519,10 @@ Orden nuevo:
 2. **R1 y R2 con `rq:`**: catálogo y llamadas a Requesty, cuando estén sus claves.
 3. **V1 y V2**: vídeo, cuando esté la clave de Higgsfield.
 
-## Etapa 13 — Audio: transcripción y voz (propuesta del 01/12/2026, pendiente de aprobación)
+## Etapa 13 — Audio: transcripción y voz (propuesta del 01/12/2026, aprobada el mismo día)
+
+**Estado**: 13a entregada en `main` el 01/12/2026, solo con cuerpo JSON; el
+`multipart` queda pendiente dentro de la etapa. 13b sin empezar.
 
 Petición del dueño: que las aplicaciones que hablan y escuchan compren también
 el audio aquí. La primera es **DesdeCero**, una app para aprender español

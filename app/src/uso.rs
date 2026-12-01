@@ -83,6 +83,12 @@ pub struct Registro {
     /// la etapa 9 no lo tienen guardado y se leen como `openrouter`, que es
     /// lo único que había.
     pub upstream: String,
+    /// Qué se compró: `chat`, `transcripcion` o `voz`. Los registros
+    /// anteriores a la etapa 13 no lo tienen guardado y se leen como `chat`.
+    pub tipo: String,
+    /// Lo que mide el precio cuando no son tokens: segundos de audio en una
+    /// transcripción, caracteres de texto en una voz. En el chat, nada.
+    pub unidades: Option<f64>,
 }
 
 impl Registro {
@@ -157,12 +163,20 @@ impl Registro {
             upstream: f
                 .get::<_, Option<String>>("upstream")?
                 .unwrap_or_else(|| UPSTREAM_DEFECTO.to_string()),
+            tipo: f
+                .get::<_, Option<String>>("tipo")?
+                .unwrap_or_else(|| TIPO_DEFECTO.to_string()),
+            unidades: f.get("unidades")?,
         })
     }
 }
 
 /// Lo que se entiende cuando un registro no dice su upstream.
 const UPSTREAM_DEFECTO: &str = "openrouter";
+/// El tipo de un registro que no lo dice: antes de la etapa 13 todo era chat.
+pub const TIPO_DEFECTO: &str = "chat";
+/// Los tipos que acepta `?tipo=`.
+pub const TIPOS: [&str; 3] = ["chat", "transcripcion", "voz"];
 
 fn texto(v: Option<&Value>) -> Option<String> {
     v.and_then(Value::as_str)
@@ -181,6 +195,7 @@ pub enum Agrupacion {
     App,
     Operacion,
     Upstream,
+    Tipo,
 }
 
 impl Agrupacion {
@@ -192,6 +207,7 @@ impl Agrupacion {
             Some("app") => Self::App,
             Some("operacion") => Self::Operacion,
             Some("upstream") => Self::Upstream,
+            Some("tipo") => Self::Tipo,
             _ => Self::Dia,
         }
     }
@@ -207,6 +223,8 @@ impl Agrupacion {
             Self::Operacion => "coalesce(operacion, '(sin operacion)')",
             // Lo anterior a la etapa 9 solo pudo ir a OpenRouter.
             Self::Upstream => "coalesce(upstream, 'openrouter')",
+            // Lo anterior a la etapa 13 solo pudo ser chat.
+            Self::Tipo => "coalesce(tipo, 'chat')",
         }
     }
 }
@@ -295,6 +313,8 @@ impl Uso {
             operacion: None,
             huella: None,
             upstream: UPSTREAM_DEFECTO.into(),
+            tipo: TIPO_DEFECTO.into(),
+            unidades: None,
         }
     }
 
@@ -304,8 +324,8 @@ impl Uso {
             "INSERT OR REPLACE INTO uso (id, fecha, modelo_pedido, modelo_servido, proveedor,
                 tokens_entrada, tokens_salida, tokens_razonamiento, tokens_cache,
                 coste, coste_origen, latencia_ms, motivo_fin, estado, id_openrouter,
-                app_id, operacion, huella, upstream)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
+                app_id, operacion, huella, upstream, tipo, unidades)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
             params![
                 r.id,
                 r.fecha,
@@ -325,7 +345,9 @@ impl Uso {
                 r.app_id,
                 r.operacion,
                 r.huella,
-                r.upstream
+                r.upstream,
+                r.tipo,
+                r.unidades
             ],
         );
         if let Err(e) = hecho {
@@ -343,12 +365,26 @@ impl Uso {
         operacion: Option<&str>,
         upstream: Option<&str>,
     ) -> Vec<Registro> {
+        self.ultimos_de_tipo(n, app, operacion, upstream, None)
+    }
+
+    /// Lo mismo que `ultimos`, con el filtro de la etapa 13: `tipo` deja solo
+    /// el chat, las transcripciones o las voces.
+    pub fn ultimos_de_tipo(
+        &self,
+        n: usize,
+        app: Option<&str>,
+        operacion: Option<&str>,
+        upstream: Option<&str>,
+        tipo: Option<&str>,
+    ) -> Vec<Registro> {
         self.consulta(
             "SELECT * FROM uso
              WHERE (?2 IS NULL OR app_id = ?2) AND (?3 IS NULL OR operacion = ?3)
                AND (?4 IS NULL OR coalesce(upstream, 'openrouter') = ?4)
+               AND (?5 IS NULL OR coalesce(tipo, 'chat') = ?5)
              ORDER BY fecha DESC, rowid DESC LIMIT ?1",
-            params![n as i64, app, operacion, upstream],
+            params![n as i64, app, operacion, upstream, tipo],
         )
     }
 
@@ -461,13 +497,27 @@ impl Uso {
         operacion: Option<&str>,
         upstream: Option<&str>,
     ) -> Vec<Registro> {
+        self.intervalo_de_tipo(desde, hasta, app, operacion, upstream, None)
+    }
+
+    /// `intervalo` con el filtro por tipo de la etapa 13.
+    pub fn intervalo_de_tipo(
+        &self,
+        desde: Option<&str>,
+        hasta: Option<&str>,
+        app: Option<&str>,
+        operacion: Option<&str>,
+        upstream: Option<&str>,
+        tipo: Option<&str>,
+    ) -> Vec<Registro> {
         self.consulta(
             "SELECT * FROM uso
              WHERE (?1 IS NULL OR fecha >= ?1) AND (?2 IS NULL OR fecha <= ?2)
                AND (?3 IS NULL OR app_id = ?3) AND (?4 IS NULL OR operacion = ?4)
                AND (?5 IS NULL OR coalesce(upstream, 'openrouter') = ?5)
+               AND (?6 IS NULL OR coalesce(tipo, 'chat') = ?6)
              ORDER BY fecha ASC, rowid ASC",
-            params![desde, hasta, app, operacion, upstream],
+            params![desde, hasta, app, operacion, upstream, tipo],
         )
     }
 
@@ -482,6 +532,23 @@ impl Uso {
         operacion: Option<&str>,
         upstream: Option<&str>,
     ) -> Vec<Value> {
+        self.resumen_de_tipo(desde, hasta, agrupar, app, operacion, upstream, None)
+    }
+
+    /// `resumen` con el filtro por tipo de la etapa 13. Suma además las
+    /// `unidades`, que solo dicen algo agrupando o filtrando por tipo: son
+    /// segundos en las transcripciones y caracteres en las voces.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resumen_de_tipo(
+        &self,
+        desde: Option<&str>,
+        hasta: Option<&str>,
+        agrupar: &Agrupacion,
+        app: Option<&str>,
+        operacion: Option<&str>,
+        upstream: Option<&str>,
+        tipo: Option<&str>,
+    ) -> Vec<Value> {
         let consulta = format!(
             "SELECT {columna} AS grupo,
                     count(*)                AS llamadas,
@@ -489,11 +556,13 @@ impl Uso {
                     sum(tokens_entrada)     AS tokens_entrada,
                     sum(tokens_salida)      AS tokens_salida,
                     sum(coalesce(coste, 0)) AS coste,
+                    sum(coalesce(unidades, 0)) AS unidades,
                     avg(latencia_ms)        AS latencia_media_ms
              FROM uso
              WHERE (?1 IS NULL OR fecha >= ?1) AND (?2 IS NULL OR fecha <= ?2)
                AND (?3 IS NULL OR app_id = ?3) AND (?4 IS NULL OR operacion = ?4)
                AND (?5 IS NULL OR coalesce(upstream, 'openrouter') = ?5)
+               AND (?6 IS NULL OR coalesce(tipo, 'chat') = ?6)
              GROUP BY grupo
              ORDER BY grupo DESC",
             columna = agrupar.columna()
@@ -503,17 +572,19 @@ impl Uso {
         let Ok(mut sentencia) = conexion.prepare(&consulta) else {
             return Vec::new();
         };
-        let filas = sentencia.query_map(params![desde, hasta, app, operacion, upstream], |f| {
-            Ok(serde_json::json!({
-                "grupo": f.get::<_, String>("grupo")?,
-                "llamadas": f.get::<_, i64>("llamadas")?,
-                "fallos": f.get::<_, i64>("fallos")?,
-                "tokens_entrada": f.get::<_, i64>("tokens_entrada")?,
-                "tokens_salida": f.get::<_, i64>("tokens_salida")?,
-                "coste": f.get::<_, f64>("coste")?,
-                "latencia_media_ms": f.get::<_, f64>("latencia_media_ms")?.round() as i64,
-            }))
-        });
+        let filas =
+            sentencia.query_map(params![desde, hasta, app, operacion, upstream, tipo], |f| {
+                Ok(serde_json::json!({
+                    "grupo": f.get::<_, String>("grupo")?,
+                    "llamadas": f.get::<_, i64>("llamadas")?,
+                    "fallos": f.get::<_, i64>("fallos")?,
+                    "tokens_entrada": f.get::<_, i64>("tokens_entrada")?,
+                    "tokens_salida": f.get::<_, i64>("tokens_salida")?,
+                    "coste": f.get::<_, f64>("coste")?,
+                    "unidades": f.get::<_, f64>("unidades")?,
+                    "latencia_media_ms": f.get::<_, f64>("latencia_media_ms")?.round() as i64,
+                }))
+            });
 
         match filas {
             Ok(filas) => filas.filter_map(Result::ok).collect(),
@@ -565,6 +636,8 @@ fn prepara(conexion: &Connection) -> rusqlite::Result<()> {
         ("operacion", "TEXT"),
         ("huella", "TEXT"),
         ("upstream", "TEXT"),
+        ("tipo", "TEXT"),
+        ("unidades", "REAL"),
     ] {
         asegura_columna(conexion, "uso", columna, tipo)?;
     }
@@ -772,6 +845,58 @@ mod pruebas {
         let solo_hf = uso.resumen(None, None, &Agrupacion::Dia, None, None, Some("hf"));
         assert_eq!(solo_hf.len(), 1);
         assert_eq!(solo_hf[0]["coste"], 6.0);
+    }
+
+    #[test]
+    fn el_tipo_filtra_y_agrupa_y_lo_viejo_cuenta_como_chat() {
+        let uso = en_memoria();
+        let mut r = uso.abre("openai/whisper-1".into());
+        r.tipo = "transcripcion".into();
+        r.unidades = Some(9.5);
+        r.coste = Some(0.001);
+        uso.anota(r);
+        let mut r = uso.abre("openai/whisper-1".into());
+        r.tipo = "transcripcion".into();
+        r.unidades = Some(20.5);
+        uso.anota(r);
+        uso.anota(uso.abre("openai/gpt-oss-120b".into()));
+        // Un registro de antes de la etapa 13: sin tipo ni unidades.
+        uso.con(|c| {
+            c.execute(
+                "INSERT INTO uso (id, fecha, modelo_pedido, coste_origen, estado)
+                 VALUES ('u-viejo', '2026-09-01T00:00:00Z', 'm', 'estimado', 200)",
+                [],
+            )
+            .unwrap();
+        });
+
+        assert_eq!(
+            uso.ultimos_de_tipo(50, None, None, None, Some("transcripcion"))
+                .len(),
+            2
+        );
+        assert_eq!(
+            uso.ultimos_de_tipo(50, None, None, None, Some("chat"))
+                .len(),
+            2
+        );
+        assert_eq!(uso.ultimos(50, None, None, None).len(), 4);
+        assert_eq!(uso.uno("u-viejo").unwrap().tipo, "chat");
+        assert_eq!(
+            uso.intervalo_de_tipo(None, None, None, None, None, Some("voz"))
+                .len(),
+            0
+        );
+
+        let por_tipo = uso.resumen(None, None, &Agrupacion::Tipo, None, None, None);
+        assert_eq!(por_tipo.len(), 2);
+        let audio = por_tipo
+            .iter()
+            .find(|f| f["grupo"] == "transcripcion")
+            .unwrap();
+        assert_eq!(audio["llamadas"], 2);
+        assert_eq!(audio["unidades"], 30.0);
+        assert_eq!(audio["coste"], 0.001);
     }
 
     #[test]

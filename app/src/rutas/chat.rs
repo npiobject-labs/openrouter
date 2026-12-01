@@ -24,9 +24,9 @@ use crate::{
 const REINTENTOS: [u64; 3] = [400, 1200, 3000];
 
 /// Avisa de que el presupuesto se está acabando sin cortar la llamada.
-const CABECERA_AVISO: HeaderName = HeaderName::from_static("x-presupuesto");
+pub(crate) const CABECERA_AVISO: HeaderName = HeaderName::from_static("x-presupuesto");
 /// Quién respondió: `openrouter`, `hf` o `rq`.
-const CABECERA_UPSTREAM: HeaderName = HeaderName::from_static("x-upstream");
+pub(crate) const CABECERA_UPSTREAM: HeaderName = HeaderName::from_static("x-upstream");
 /// En la petición, `no` apaga el respaldo. En la respuesta, el upstream que
 /// falló y obligó a usarlo.
 const CABECERA_RESPALDO: HeaderName = HeaderName::from_static("x-respaldo");
@@ -461,7 +461,7 @@ fn referencia_de_precio(registro: &Registro, destino: &Destino) -> String {
 /// Pregunta a OpenRouter qué costó de verdad la generación y lo sustituye en el
 /// registro. Va en segundo plano: el cliente ya tiene su respuesta y no debe
 /// esperar por esto. Si no sale, se queda la estimación del catálogo.
-fn reconcilia(servicio: Arc<Servicio>, id_uso: String, generacion: String) {
+pub(crate) fn reconcilia(servicio: Arc<Servicio>, id_uso: String, generacion: String) {
     tokio::spawn(async move {
         for espera in REINTENTOS {
             tokio::time::sleep(Duration::from_millis(espera)).await;
