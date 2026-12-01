@@ -1,0 +1,29 @@
+{
+  "fecha": "2026-12-01T21:00:00+01:00",
+  "titulo": "Plan de la etapa 13: rutas de audio",
+  "objetivo": "Planificar la transcripción y la voz como etapa nueva, para que las aplicaciones conversacionales compren también el audio en el servicio.",
+  "prompts": [
+    { "texto": "una cosa importante. A la hora de utilizar inteligencia artificial, modelos de inteligencia artificial, has de usar mi app de OpenRouter. Busca en GitHub, ahí está. Y se trata de generar una nueva clave para la aplicación esta, que vamos a llamarle desde cero. Y utiliza nuestra app de OpenRouter.", "nota": "Dicho en una sesión de estudio de la aplicación DesdeCero, fuera de este repositorio." },
+    { "texto": "planifica ahí las dos rutas de audio como una etapa nueva" }
+  ],
+  "cambios": [
+    "docs/planificacion/plan-etapas.md: sección «Etapa 13 — Audio: transcripción y voz», con decisiones, entregas 13a y 13b, verificación sin gasto, cierre y orden.",
+    "docs/openapi.json: etapa 13 en x-etapas con estado planificada; paths e info.version sin cambios.",
+    "docs/planificacion/sesiones/20261201-2100.md: resumen de la sesión."
+  ],
+  "sha": "52ba3ed",
+  "sha_completo": "52ba3edcc06c9888601d03645bb3cb1f84c25cf6",
+  "pagina": "api.html",
+  "fly": null,
+  "pendiente": [
+    "Aprobar o corregir la propuesta de la etapa 13.",
+    "Implementar 13a (transcripción) y 13b (voz).",
+    "Dar de alta DesdeCero en conectar.html con la clave de administración y ponerle topes.",
+    "Subir a Drive la copia de la planificación cuando esté en main."
+  ],
+  "enlaces": [
+    { "texto": "Guía de texto a voz de OpenRouter", "url": "https://openrouter.ai/docs/guides/overview/multimodal/tts.md" },
+    { "texto": "Guía de transcripción de OpenRouter", "url": "https://openrouter.ai/docs/guides/overview/multimodal/stt.md" }
+  ],
+  "notas": "Sesión de planificación: no hay código, despliegue ni run que verificar. El SHA es el del commit del plan en la rama de trabajo; si el pull request se fusiona con squash, en main será otro. La clave de DesdeCero no se generó en la sesión: el alta exige la clave de administración."
+}
